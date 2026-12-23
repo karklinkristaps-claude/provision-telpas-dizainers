@@ -1,0 +1,5 @@
+{
+ "version": "2.7.0",
+ "package": "https://github.com/karklinkristaps-claude/provision-telpas-dizainers/raw/main/dist/provision-telpas-dizainers.zip",
+ "changelog": "Automātiska atjaunināšana no GitHub; labota produktu piesaiste (displeju izmēri, vadības paneļi, galda mikrofoni)."
+}
