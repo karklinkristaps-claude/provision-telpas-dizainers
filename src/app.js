@@ -21,9 +21,10 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 
 /* ---------- stāvoklis ---------- */
 const S = { L: 5, W: 4, H: 3, N: 6, gap: 0, pscreen: 'frame', use: 'vc', kit: 'custom', cam: null, mic: null, spk: null, lectern: false, shareB: 'barco', layout: 'rect', style: 'corporate', platform: 'teams', ceiling: 'suspended', screen: 'display', dispCount: 0, dispInch: 86, eq: {}, fov: false, chairs: {} };
-function readHash() { const m = location.hash.match(/pv=([A-Za-z0-9_-]+)/); if (!m) return; try { const o = JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g, '+').replace(/_/g, '/'))))); Object.assign(S, o); } catch (e) { /* nederīga saite */ } }
+function readHash() { const m = location.hash.match(/pvs=([A-Za-z0-9_-]+)/); if (!m) return; try { const o = JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g, '+').replace(/_/g, '/'))))); Object.assign(S, o); } catch (e) { /* nederīga saite */ } }
 function hashOf() { const o = { L: S.L, W: S.W, H: S.H, N: S.N, gap: S.gap, pscreen: S.pscreen, use: S.use, kit: S.kit, cam: S.cam, mic: S.mic, spk: S.spk, lectern: S.lectern, layout: S.layout, style: S.style, platform: S.platform, ceiling: S.ceiling, screen: S.screen, dispCount: S.dispCount, dispInch: S.dispInch, eq: S.eq, chairs: S.chairs }; return btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
-const link = () => `${location.href.split('#')[0]}#pv=${hashOf()}`;
+const link = () => `${location.href.split('#')[0]}#pvs=${hashOf()}`; // tikai kopīgotai saitei
+if (/#pv=/.test(location.hash)) { try { history.replaceState(null, '', location.href.split('#')[0]); } catch (e) {} } // vecās versijas automātiski saglabātā izvēle — neielādē
 readHash();
 productIndex(CFG.products || []);
 
@@ -271,7 +272,6 @@ function update(opts = {}) {
   S.L = clamp(+S.L || 8, 3, 20); S.W = clamp(+S.W || 5, 2.5, 14); S.H = clamp(+S.H || 3, 2.4, 5); S.N = Math.round(clamp(+S.N || 8, 2, 60));
   if (!STYLES[S.style]) S.style = 'corporate'; if (!LAYOUTS.includes(S.layout)) S.layout = 'rect'; if (!T.P[S.platform]) S.platform = 'teams'; if (!T.ceil[S.ceiling]) S.ceiling = 'suspended';
   build(opts); syncUI(); fillGF();
-  try { history.replaceState(null, '', link()); } catch (e) { /* ignorē */ }
 }
 
 /* ---------- notikumi ---------- */
@@ -293,7 +293,7 @@ host.querySelector('#pv-ps').addEventListener('click', (e) => { const b = e.targ
 host.querySelector('#pv-ceil').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.ceiling = b.dataset.v; update(); });
 host.querySelector('#pv-plat').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.platform = b.dataset.v; S.eq = {}; update(); });
 host.querySelector('#pv-shb').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.shareB = b.dataset.v; update(); });
-host.querySelector('#pv-eq').addEventListener('change', (e) => { const id = e.target.dataset.eq; if (!id) return; S.eq[id] = e.target.checked; applyEq(true, id); syncUI(); fillGF(); try { history.replaceState(null, '', link()); } catch (er) {} });
+host.querySelector('#pv-eq').addEventListener('change', (e) => { const id = e.target.dataset.eq; if (!id) return; S.eq[id] = e.target.checked; applyEq(true, id); syncUI(); fillGF(); });
 $('fov').addEventListener('change', (e) => { S.fov = e.target.checked; update(); });
 $('eqreset').addEventListener('click', () => { S.eq = {}; update(); });
 host.querySelector('#pv-views').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setView(b.dataset.view); });

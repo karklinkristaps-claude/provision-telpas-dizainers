@@ -1,5 +1,5 @@
 {
- "version": "2.7.1",
+ "version": "2.7.2",
  "package": "https://github.com/karklinkristaps-claude/provision-telpas-dizainers/raw/main/dist/provision-telpas-dizainers.zip",
- "changelog": "Pārbaudes versija automātiskajai atjaunināšanai (bez funkcionālām izmaiņām)."
+ "changelog": "Atverot lapu vienmēr ielādējas noklusējuma telpa; izvēles vairs neglabājas adresē (tikai saitē no 'Kopēt saiti')."
 }
