@@ -2,7 +2,7 @@
 /**
  * Plugin Name: ProVision 3D telpas dizainers
  * Description: Interaktīvs 3D konferenču telpas dizainers ar AV iekārtu ieteikumiem un pieprasījumu caur Gravity Forms. Īskods: [provision_telpas_dizainers form="ID"]
- * Version: 2.7.0
+ * Version: 2.7.1
  * Author: ProVision Baltic
  * Text Domain: provision-telpas-dizainers
  */
@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'PVRD_VER', '2.7.0' );
+define( 'PVRD_VER', '2.7.1' );
 
 /**
  * Automātiska atjaunināšana no GitHub: spraudnis pārbauda update.json repozitorijā un WordPress pats uzstāda jauno versiju.
