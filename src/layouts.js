@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { tableShapes } from './shapes.js';
 
 export const LAYOUTS = ['rect', 'oval', 'round', 'u', 'classroom', 'theatre'];
+export const AUDIO_LAYOUTS = ['open', 'cafe', 'theatre']; // telpām bez videokonferences (restorāns, veikals, zāle, āra zona)
 const face = (dx, dz) => Math.atan2(-dz, dx);
 const SEAT_OFF = 0.42;   // krēsla centrs no galda malas
 const CLEAR = 0.8;       // brīvā eja aiz krēsla līdz sienai (no krēsla centra)
@@ -43,6 +44,19 @@ function perimeterSeats(shape, n, len, x0) { // vienmērīgi pa formas perimetru
 
 export function layout(kind, n, L, W, gap) {
   const x0 = gap > 0 ? gap : frontGap(L, kind); let tables = [], seats = [], extras = {};
+  if (kind === 'open') return { tables, seats, need: { x: 0, z: 0 }, front: 0, extras, open: true }; // brīva telpa bez mēbelēm
+  if (kind === 'cafe') { // kafejnīca: apaļi galdiņi pa 4 vietām režģī
+    const pitch = 2.1, rows = Math.max(1, Math.floor((W - 0.6) / pitch)), cols = Math.max(1, Math.ceil(Math.ceil(n / 4) / rows));
+    const px = cols > 1 ? Math.min(3.2, Math.max(pitch, (L - 2.6) / (cols - 1))) : pitch, pz = rows > 1 ? Math.min(3.2, Math.max(pitch, (W - 2.4) / (rows - 1))) : pitch;
+    const z0 = -(rows - 1) * pz / 2; let left = n;
+    for (let c = 0; c < cols && left > 0; c++) for (let r = 0; r < rows && left > 0; r++) {
+      const x = 1.3 + c * px, z = z0 + r * pz, k = Math.min(4, left); left -= k;
+      tables.push({ kind: 'round', x, z, len: 0.8, dep: 0.8, rot: 0 });
+      for (let q = 0; q < k; q++) { const a = q * Math.PI / 2 + Math.PI / 4, dx = Math.cos(a), dz = Math.sin(a); seats.push({ x: x + dx * 0.72, z: z + dz * 0.72, a: face(-dx, -dz) }); }
+    }
+    let maxX = 0, maxZ = 0; for (const t of tables) { maxX = Math.max(maxX, t.x + 1.1); maxZ = Math.max(maxZ, Math.abs(t.z) + 1.1); }
+    return { tables, seats, need: { x: maxX + 0.4, z: 2 * maxZ }, front: 1.3, extras };
+  }
   if (kind === 'rect' || kind === 'board') {
     const pitch = kind === 'board' ? 0.86 : 0.78, end = n >= 7 && (kind === 'board' || n % 2 === 1) ? 1 : 0;
     const side = Math.ceil((n - end) / 2), len = Math.max(kind === 'board' ? 2.4 : 1.6, side * pitch + 0.4);

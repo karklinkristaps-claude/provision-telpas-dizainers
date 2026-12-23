@@ -4,7 +4,11 @@ import { I18N } from './i18n.js';
 import { STYLES, buildMaterials, kelvin } from './styles.js';
 import { setTextureResolution } from './textures.js';
 import { chairModel, tableGeometry, credenza, plant, lectern, TABLE_H } from './furniture.js';
-import { LAYOUTS, fitLayout, capacity, defaultGap } from './layouts.js';
+import { LAYOUTS, AUDIO_LAYOUTS, fitLayout, capacity, defaultGap } from './layouts.js';
+import { design, ROOM_TYPES, candidates } from './audio/engine.js';
+import { AT } from './audio/text.js';
+import { buildAudio3D, HEAT } from './audio/audio3d.js';
+import { openReport } from './audio/report.js';
 import { productIndex, productsFor } from './products.js';
 import { buildRoom } from './room.js';
 import { EQUIPMENT, recommend, placeEquipment, brands, screenType, SCREEN_TYPES, CAMS, MICS } from './equipment.js';
@@ -13,16 +17,37 @@ import { Viewer } from './viewer.js';
 const CFG = window.PVRP_CONFIG || {};
 const EMAIL = CFG.email || 'provision@provision.lv';
 const EN = /^en/i.test(document.documentElement.lang || '') || /\/en\//.test(location.pathname) || CFG.lang === 'en';
-const T = EN ? I18N.en : I18N.lv, LANG = EN ? 'en' : 'lv';
+const T = EN ? I18N.en : I18N.lv, LANG = EN ? 'en' : 'lv', A = EN ? AT.en : AT.lv;
+Object.assign(T.L, A.Lx);
 const MOBILE = matchMedia('(max-width: 900px)').matches || /Mobi|Android/i.test(navigator.userAgent);
 setTextureResolution(MOBILE ? 512 : 1024);
 const r1 = (v) => Math.round(v * 10) / 10, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /* ---------- stāvoklis ---------- */
-const S = { L: 5, W: 4, H: 3, N: 6, gap: 0, pscreen: 'frame', use: 'vc', kit: 'custom', cam: null, mic: null, spk: null, lectern: false, shareB: 'barco', layout: 'rect', style: 'corporate', platform: 'teams', ceiling: 'suspended', screen: 'display', dispCount: 0, dispInch: 86, eq: {}, fov: false, chairs: {} };
+const S = { L: 5, W: 4, H: 3, N: 6, gap: 0, pscreen: 'frame', use: 'vc', kit: 'custom', cam: null, mic: null, spk: null, lectern: false, shareB: 'barco', layout: 'rect', style: 'corporate', platform: 'teams', ceiling: 'suspended', screen: 'display', dispCount: 0, dispInch: 86, eq: {}, fov: false, chairs: {}, rtype: 'conference', au: { walls: 'gypsum', ceilMat: null, floor: 'carpet' } };
+// Telpu veidi: videokonferenču telpas (pilns plānotājs) un telpas, kurām plāno tikai skaņas sistēmu.
+const AV_TYPES = ['conference', 'classroom'];
+const audioOnly = () => !AV_TYPES.includes(S.rtype);
+const RT_DEF = {
+  conference: { L: 5, W: 4, H: 3, N: 6, layout: 'rect', ceiling: 'suspended', walls: 'gypsum', ceilMat: null, floor: 'carpet' },
+  classroom: { L: 9, W: 7, H: 3.2, N: 24, layout: 'classroom', ceiling: 'suspended', walls: 'gypsum', ceilMat: null, floor: 'vinyl' },
+  office: { L: 14, W: 9, H: 3, N: 30, layout: 'open', ceiling: 'suspended', walls: 'gypsum', ceilMat: null, floor: 'carpet' },
+  restaurant: { L: 14, W: 9, H: 3.2, N: 40, layout: 'cafe', ceiling: 'suspended', walls: 'plaster', ceilMat: 'gypsum', floor: 'wood' },
+  retail: { L: 20, W: 12, H: 3.6, N: 40, layout: 'open', ceiling: 'suspended', walls: 'gypsum', ceilMat: null, floor: 'tiles' },
+  lobby: { L: 12, W: 9, H: 4.5, N: 30, layout: 'open', ceiling: 'suspended', walls: 'glass', ceilMat: 'gypsum', floor: 'tiles' },
+  church: { L: 24, W: 12, H: 8, N: 120, layout: 'theatre', ceiling: 'suspended', walls: 'plaster', ceilMat: 'wood', floor: 'tiles' },
+  gym: { L: 30, W: 18, H: 7, N: 60, layout: 'open', ceiling: 'open', walls: 'concrete', ceilMat: null, floor: 'wood' },
+  outdoor: { L: 20, W: 12, H: 4, N: 60, layout: 'open', ceiling: 'open', walls: 'concrete', ceilMat: null, floor: 'concrete' },
+};
+const LIM = { L: [3, 60], W: [2.5, 40], H: [2.4, 12] };
+function setRoomType(t) {
+  const d = RT_DEF[t] || RT_DEF.conference; S.rtype = t;
+  Object.assign(S, { L: d.L, W: d.W, H: d.H, N: d.N, layout: d.layout, ceiling: d.ceiling, gap: 0, eq: {}, lectern: false, use: t === 'classroom' ? 'pres' : 'vc' });
+  S.au = { walls: d.walls, ceilMat: d.ceilMat, floor: d.floor };
+}
 function readHash() { const m = location.hash.match(/pvs=([A-Za-z0-9_-]+)/); if (!m) return; try { const o = JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g, '+').replace(/_/g, '/'))))); Object.assign(S, o); } catch (e) { /* nederīga saite */ } }
-function hashOf() { const o = { L: S.L, W: S.W, H: S.H, N: S.N, gap: S.gap, pscreen: S.pscreen, use: S.use, kit: S.kit, cam: S.cam, mic: S.mic, spk: S.spk, lectern: S.lectern, layout: S.layout, style: S.style, platform: S.platform, ceiling: S.ceiling, screen: S.screen, dispCount: S.dispCount, dispInch: S.dispInch, eq: S.eq, chairs: S.chairs }; return btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+function hashOf() { const o = { L: S.L, W: S.W, H: S.H, N: S.N, gap: S.gap, pscreen: S.pscreen, use: S.use, kit: S.kit, cam: S.cam, mic: S.mic, spk: S.spk, lectern: S.lectern, layout: S.layout, style: S.style, platform: S.platform, ceiling: S.ceiling, screen: S.screen, dispCount: S.dispCount, dispInch: S.dispInch, eq: S.eq, chairs: S.chairs, rtype: S.rtype, au: S.au }; return btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
 const link = () => `${location.href.split('#')[0]}#pvs=${hashOf()}`; // tikai kopīgotai saitei
 if (/#pv=/.test(location.hash)) { try { history.replaceState(null, '', location.href.split('#')[0]); } catch (e) {} } // vecās versijas automātiski saglabātā izvēle — neielādē
 readHash();
@@ -34,6 +59,8 @@ const icon = {
   rect: '<rect x="12" y="9" width="24" height="10" rx="1.5"/>', round: '<circle cx="24" cy="14" r="7"/>', oval: '<rect x="11" y="9" width="26" height="10" rx="5"/>', boat: '<path d="M11 14c0-3 1-5 3-5h20c2 0 3 2 3 5s-1 5-3 5H14c-2 0-3-2-3-5z" transform="matrix(1 0 0 1 0 0)"/>',
   u: '<path d="M12 7h24v14H12v-3h20V10H12z"/>', board: '<rect x="9" y="8.5" width="30" height="11" rx="1"/><rect x="14" y="13" width="20" height="2" fill="#0003"/>', modular: '<rect x="11" y="8" width="8" height="6"/><rect x="20" y="8" width="8" height="6"/><rect x="29" y="8" width="8" height="6"/><rect x="11" y="15" width="8" height="6"/><rect x="20" y="15" width="8" height="6"/><rect x="29" y="15" width="8" height="6"/>',
   classroom: '<rect x="12" y="5" width="10" height="3"/><rect x="26" y="5" width="10" height="3"/><rect x="12" y="12.5" width="10" height="3"/><rect x="26" y="12.5" width="10" height="3"/><rect x="12" y="20" width="10" height="3"/><rect x="26" y="20" width="10" height="3"/>',
+  open: '<rect x="10" y="5" width="30" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.5 2"/>',
+  cafe: [[16, 9], [32, 9], [16, 19], [32, 19]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.2"/><circle cx="${x - 5}" cy="${y}" r="1.2" opacity=".6"/><circle cx="${x + 5}" cy="${y}" r="1.2" opacity=".6"/>`).join(''),
   theatre: [5, 10, 15, 20].map((y) => [13, 19, 25, 31, 37].map((x) => `<circle cx="${x}" cy="${y + 1.5}" r="1.6"/>`).join('')).join(''),
 };
 const svg = (k) => `<svg viewBox="0 0 48 28" aria-hidden="true"><rect x="2" y="7" width="2" height="14" rx="1" opacity=".55"/>${icon[k]}</svg>`;
@@ -42,17 +69,18 @@ host.classList.add('pvrd');
 host.innerHTML = `
 <aside class="pvrd-left" aria-label="${esc(T.room)}">
   <section data-step="1"><button type="button" class="sh" data-s="1"><b>1</b><span class="t">${T.steps[0]}</span><span class="v" id="pv-sv1"></span></button><div class="sb">
-    <h5>${T.dimsT}</h5>${[['L', T.len, 3, 20], ['W', T.wid, 2.5, 14], ['H', T.hei, 2.4, 5]].map(([k, l, a, b]) => `<label class="num"><span>${l}</span><span class="inp"><input type="number" inputmode="decimal" id="pv-${k}" min="${a}" max="${b}" step="0.1"><i>${T.m}</i></span></label>`).join('')}
+    <h5>${A.rtypeT}</h5><div class="chips rtype" id="pv-rtype">${Object.keys(A.rtype).map((k) => `<button type="button" data-v="${k}">${A.rtype[k]}</button>`).join('')}</div>
+    <h5>${T.dimsT}</h5>${[['L', T.len, 3, 60], ['W', T.wid, 2.5, 40], ['H', T.hei, 2.4, 12]].map(([k, l, a, b]) => `<label class="num"><span>${l}</span><span class="inp"><input type="number" inputmode="decimal" id="pv-${k}" min="${a}" max="${b}" step="0.1"><i>${T.m}</i></span></label>`).join('')}
     <h5>${T.ceilT}</h5><div class="cards ceil" id="pv-ceil"><button type="button" data-v="suspended"><svg viewBox="0 0 64 36" aria-hidden="true"><path d="M4 6h56" stroke="currentColor" stroke-width="1.5" opacity=".5"/><path d="M6 14h52M6 14v-2M19 14v-2M32 14v-2M45 14v-2M58 14v-2" stroke="currentColor" stroke-width="2" fill="none"/><path d="M14 8v6M50 8v6" stroke="currentColor" opacity=".5"/><rect x="27" y="14" width="10" height="2.5" rx="1"/><path d="M4 33h56" stroke="currentColor" opacity=".35"/></svg><span>${T.ceil.suspended}</span><small>${T.ceilD.suspended}</small></button><button type="button" data-v="open"><svg viewBox="0 0 64 36" aria-hidden="true"><path d="M4 6h56" stroke="currentColor" stroke-width="2"/><path d="M12 6v3M40 6v3" stroke="currentColor" opacity=".5"/><rect x="8" y="9" width="48" height="3" rx="1.5" opacity=".45"/><path d="M24 6v12M48 6v10" stroke="currentColor"/><rect x="20" y="18" width="8" height="4" rx="1"/><circle cx="48" cy="18" r="2.5"/><path d="M4 33h56" stroke="currentColor" opacity=".35"/></svg><span>${T.ceil.open}</span><small>${T.ceilD.open}</small></button></div>
-    <h5>${T.layout}</h5><div class="cards" id="pv-layouts">${LAYOUTS.map((k) => `<button type="button" data-v="${k}">${svg(k)}<span>${T.L[k]}</span></button>`).join('')}</div>
-    <h5>${T.seats}</h5><div class="chips" id="pv-presets">${[2, 4, 6, 8, 10, 12, 16, 20, 24].map((n) => `<button type="button" data-n="${n}">${n}</button>`).join('')}</div>
+    <h5>${T.layout}</h5><div class="cards" id="pv-layouts">${[...LAYOUTS, 'open', 'cafe'].map((k) => `<button type="button" data-v="${k}">${svg(k)}<span>${T.L[k]}</span></button>`).join('')}</div>
+    <h5 id="pv-seatsT">${T.seats}</h5><div class="chips" id="pv-presets">${[2, 4, 6, 8, 10, 12, 16, 20, 24].map((n) => `<button type="button" data-n="${n}">${n}</button>`).join('')}</div>
     <label class="num"><span>${T.people}</span><span class="inp"><input type="number" inputmode="numeric" id="pv-N" min="2" max="200" step="1"></span></label>
     <button type="button" class="btn sec fillbtn" hidden>${T.fill}</button>
     <p class="hint" id="pv-cap"></p>
     <label class="num"><span>${T.gap}</span><span class="inp"><input type="number" inputmode="decimal" id="pv-gap" min="0.6" max="10" step="0.1"><i>${T.m}</i></span></label>
     <div id="pv-lecbox"><h5>${T.lecT}</h5><div class="chips" id="pv-lec"><button type="button" data-v="1">${T.lec.y}</button><button type="button" data-v="0">${T.lec.n}</button></div></div>
     <h5>${T.style}</h5><div class="list" id="pv-styles">${Object.keys(STYLES).map((k) => `<button type="button" data-v="${k}">${swatch(k)}<span>${STYLES[k].name[LANG]}</span></button>`).join('')}</div>
-    <h5>${T.useT}</h5><div class="chips" id="pv-use"><button type="button" data-v="vc">${T.use.vc}</button><button type="button" data-v="pres">${T.use.pres}</button></div>
+    <div id="pv-usebox"><h5>${T.useT}</h5></div><div class="chips" id="pv-use"><button type="button" data-v="vc">${T.use.vc}</button><button type="button" data-v="pres">${T.use.pres}</button></div>
     <button type="button" class="btn nextb">${T.next}</button></div></section>
   <section data-step="2"><button type="button" class="sh" data-s="2"><b>2</b><span class="t">${T.steps[1]}</span><span class="v" id="pv-sv2"></span></button><div class="sb"><div class="chips wide" id="pv-kitbox"><h5>${T.kitT}</h5><div class="chips wide" id="pv-kit">${Object.keys(T.kit).map((k) => `<button type="button" data-v="${k}">${T.kit[k]}</button>`).join('')}</div><h5>${T.camT}</h5><div class="chips wide" id="pv-cam"></div><h5>${T.platform}</h5></div><div class="chips wide" id="pv-plat">${Object.keys(T.P).map((k) => `<button type="button" data-v="${k}">${T.P[k]}</button>`).join('')}</div><p class="hint" id="pv-noplat" hidden>${T.noPlat}</p><h5>${T.micT}</h5><div class="chips wide" id="pv-mic">${MICS.map((k) => `<button type="button" data-v="${k}">${T.mic[k]}</button>`).join('')}</div><h5>${T.spkT}</h5><div class="chips" id="pv-spk"><button type="button" data-v="wall">${T.spk.wall}</button><button type="button" data-v="ceiling">${T.spk.ceiling}</button></div><p class="hint" id="pv-spkhint"></p>
     <button type="button" class="btn nextb">${T.next}</button></div></section>
@@ -61,7 +89,21 @@ host.innerHTML = `
     <div id="pv-psbox" hidden><h5>${T.psT}</h5><div class="chips wide" id="pv-ps"></div></div>
     <p class="hint" id="pv-projhint" hidden></p>
     <button type="button" class="btn nextb">${T.next}</button></div></section>
-  <section data-step="4"><button type="button" class="sh" data-s="4"><b>4</b><span class="t">${T.steps[3]}</span><span class="v" id="pv-sv4"></span></button><div class="sb"><div class="eq" id="pv-eq"></div><div class="chips" id="pv-shb" hidden><button type="button" data-v="barco">Barco ClickShare</button><button type="button" data-v="crestron">Crestron AirMedia</button></div>
+  <section data-step="4"><button type="button" class="sh" data-s="4"><b>4</b><span class="t">${A.stepT}</span><span class="v" id="pv-sva"></span></button><div class="sb">
+    <div id="pv-auoff" hidden><p class="hint">${A.offHint}</p><button type="button" class="btn sec" id="pv-auadd">${A.addCeil}</button></div>
+    <div id="pv-auon"><p class="hint">${A.onD}</p>
+      <h5>${A.useT}</h5><div class="chips wide" id="pv-auuse">${Object.keys(A.use).map((k) => `<button type="button" data-v="${k}">${A.use[k]}</button>`).join('')}</div><p class="hint" id="pv-auusehint"></p>
+      <h5>${A.mountT}</h5><div class="chips wide" id="pv-aumount">${Object.keys(A.mount).map((k) => `<button type="button" data-v="${k}">${A.mount[k]}</button>`).join('')}</div>
+      <h5>${A.densT}</h5><div class="chips" id="pv-audens">${Object.keys(A.dens).map((k) => `<button type="button" data-v="${k}">${A.dens[k]}</button>`).join('')}</div><p class="hint" id="pv-audenshint"></p>
+      <h5>${A.listenerT}</h5><div class="chips" id="pv-aulis">${Object.keys(A.listener).map((k) => `<button type="button" data-v="${k}">${A.listener[k]}</button>`).join('')}</div>
+      <label class="num"><span>${A.noiseT}</span><span class="inp"><input type="number" inputmode="numeric" id="pv-aunoise" min="25" max="90" step="1"><i>dB</i></span></label><p class="hint" id="pv-aunoisehint"></p>
+      <div id="pv-aumat"><h5>${A.matT}</h5>${['walls', 'ceil', 'floor'].map((k) => `<label class="sel"><span>${A.mat[k]}</span><select id="pv-aum-${k}">${Object.keys(A.M).map((m) => `<option value="${m}">${A.M[m]}</option>`).join('')}</select></label>`).join('')}</div>
+      <details class="adv"><summary>${A.advT}</summary><h5>${A.distT}</h5><div class="chips wide" id="pv-audist">${Object.keys(A.dist).map((k) => `<button type="button" data-v="${k}">${A.dist[k]}</button>`).join('')}</div><p class="hint">${A.distD}</p>
+        <label class="sel"><span>${A.modelT}</span><select id="pv-aumodel"></select></label></details>
+      <label class="tog"><input type="checkbox" id="pv-aucov"><span>${A.showCov}</span></label>
+      <button type="button" class="btn sec" id="pv-report">${A.rep.btn}</button></div>
+    <button type="button" class="btn nextb">${T.next}</button></div></section>
+  <section data-step="5"><button type="button" class="sh" data-s="5"><b>5</b><span class="t">${T.steps[3]}</span><span class="v" id="pv-sv4"></span></button><div class="sb"><div class="eq" id="pv-eq"></div><div class="chips" id="pv-shb" hidden><button type="button" data-v="barco">Barco ClickShare</button><button type="button" data-v="crestron">Crestron AirMedia</button></div>
     <label class="tog"><input type="checkbox" id="pv-fov"><span>${T.fov}</span></label>
     <button type="button" class="link" id="pv-eqreset">${T.resetEq}</button>
     <button type="button" class="btn" id="pv-quote2">${T.quote}</button>
@@ -71,6 +113,7 @@ host.innerHTML = `
   <div class="pvrd-loading" id="pv-loading"><div class="spin"></div><span>${T.loading}</span></div>
   <div class="ov tl"><div id="pv-badge"></div><div class="hint2">${T.rotHint}</div></div>
   <button type="button" class="mq" id="pv-mquote">${T.quote}</button>
+  <div class="ov br legend" id="pv-legend" hidden><span>${A.legendT}</span>${HEAT.map(([, c], i) => `<i style="background:${c}"></i><em>${A.legend[i]}</em>`).join('')}</div>
   <div class="ov tr" id="pv-views">${Object.keys(T.views).map((k) => `<button type="button" data-view="${k}">${T.views[k]}</button>`).join('')}</div>
   <div class="ov bl" hidden><span class="lbl">${T.walls}</span><div class="seg" id="pv-wallmode"><button type="button" data-m="auto">${T.wAuto}</button><button type="button" data-m="all">${T.wAll}</button></div>
     <div class="seg" id="pv-walls">${Object.keys(T.W).filter((k) => k !== 'ceiling').map((k) => `<button type="button" data-w="${k}" aria-pressed="true">${T.W[k]}</button>`).join('')}</div></div>
@@ -81,6 +124,7 @@ host.innerHTML = `
   <div class="tier" id="pv-tier"></div>
   <dl class="facts" id="pv-facts"></dl>
   <div class="warn" id="pv-warn" hidden></div>
+  <div class="audio" id="pv-audio" hidden></div>
   <h4>${T.selected}</h4>
   <ul class="sel" id="pv-sel"></ul>
   <div class="cta">
@@ -104,6 +148,7 @@ const setHTML = (el, h) => { if (el.__h !== h) { el.__h = h; el.innerHTML = h; }
 const stage = $('stage');
 const V = new Viewer(stage, { mobile: MOBILE });
 const scene = V.scene;
+let AU = null, AU3 = null;
 let world = null, eqObj = null, roomObj = null, lay = null, rec = null, chairMeshes = [], blobMesh = null, Mcache = {};
 const chairModels = {};
 const getModel = (k) => (chairModels[k] = chairModels[k] || chairModel(k));
@@ -129,6 +174,7 @@ function build({ animateChairs = false } = {}) {
   const M = mats(S.style), st = STYLES[S.style];
   lay = fitLayout(S.layout, S.N, S.L, S.W, S.gap);
   rec = recommend(S, lay);
+  if (audioOnly()) rec.on = new Set(['ceilingSpk']); // bez videokonferences: tikai skaņas sistēma
   if (world) { scene.remove(world); disposeTree(world); }
   world = new THREE.Group(); scene.add(world);
   roomObj = buildRoom({ L: S.L, W: S.W, H: S.H, M, opts: { acoustic: true } }); world.add(roomObj.root);
@@ -137,7 +183,7 @@ function build({ animateChairs = false } = {}) {
   const main = lay.tables.find((t) => t.kind !== 'desk');
   const room_ = S.layout === 'classroom' || S.layout === 'theatre';
   let rectN = 0; const addStrip = (x0, x1, z) => roomObj.walls.ceiling.userData.addStrip(x0, x1, z, rectN++ < (MOBILE ? 1 : 3) ? { color: kc, intensity: 9 * (st.light.strips || 1) } : null);
-  if (main && !room_) {
+  if (main && !room_ && !audioOnly()) {
     const span = main.rot ? main.dep : main.len, x0 = main.x - span / 2 + 0.2, x1 = main.x + span / 2 - 0.2;
     if (S.layout === 'u') { addStrip(x0 - 0.2, lay.tables[2].x - 0.3, 0); }
     else if (main.dep > 1.25 && S.W > 4.5) { addStrip(x0, x1, -0.35); addStrip(x0, x1, 0.35); } else addStrip(x0, x1, 0);
@@ -165,7 +211,7 @@ function build({ animateChairs = false } = {}) {
   if (animateChairs) V.animate((k) => setChairMatrices(k), 700 + lay.seats.length * 18);
   // skapītis zem ekrāna, augi, katedra
   const dispW = rec.disp.inch ? rec.disp.count * rec.disp.inch * 0.0254 * 0.87 : 2;
-  if (!room_ && lay.front > 1.15 && rec.disp.kind !== 'interactive' && rec.disp.kind !== 'projector' && !(rec.disp.ia || []).some((v) => v)) { const cl = clamp(dispW * 0.9, 1.2, S.W - 2.2); const c = credenza(cl), g = new THREE.Group(); g.position.set(0.26, 0, 0);
+  if (!room_ && !audioOnly() && lay.front > 1.15 && rec.disp.kind !== 'interactive' && rec.disp.kind !== 'projector' && !(rec.disp.ia || []).some((v) => v)) { const cl = clamp(dispW * 0.9, 1.2, S.W - 2.2); const c = credenza(cl), g = new THREE.Group(); g.position.set(0.26, 0, 0);
     for (const [k, geo] of Object.entries(c)) { const me = new THREE.Mesh(geo, { credenza: M.credenza, top: M.top, metal: M.metal, dark: M.devDark }[k]); me.castShadow = me.receiveShadow = true; g.add(me); } furn.add(g); }
   if (st.plant) {
     const spots = [[S.L - 0.45, S.W / 2 - 0.45], [0.45, -S.W / 2 + 0.55]];
@@ -178,10 +224,21 @@ function build({ animateChairs = false } = {}) {
     [['wood', M.credenza], ['top', M.top], ['metal', M.metal]].forEach(([k, mt]) => { const me = new THREE.Mesh(l[k], mt); me.castShadow = true; g.add(me); }); furn.add(g); }
   // iekārtas
   eqObj = placeEquipment({ st: S, lay, rec, M, room: roomObj, showFov: S.fov }); world.add(eqObj.root);
+  // skaņas sistēma: skaļruņu izvietojums, modeļi un pārklājums no aprēķinu dzinēja
+  AU = audioActive() ? design(audioInput()) : null; AU3 = null;
+  if (AU && !AU.error) { const g = eqObj.groups.ceilingSpk; g.clear(); AU3 = buildAudio3D(AU, { L: S.L, W: S.W, H: S.H, showCoverage: S.au.cov, outdoor: S.rtype === 'outdoor' }); g.add(AU3.root); }
   applyEq(false);
+  V.wallOverride = S.rtype === 'outdoor' ? { front: false, back: false, left: false, right: false, ceiling: false } : {};
   V.setWalls(roomObj.walls); V.setLighting(st.light, S);
   scene.background = new THREE.Color(MOBILE ? '#15171a' : '#15171a');
   V.kick(3);
+}
+function audioActive() { return audioOnly() || eqOn('ceilingSpk'); }
+function audioInput() {
+  const a = S.au;
+  return { L: S.L, W: S.W, H: S.H, type: S.rtype, outdoor: S.rtype === 'outdoor', ceiling: S.ceiling, mount: a.mount || 'auto', model: a.model || null, use: a.use || undefined,
+    noise: a.noise ?? undefined, listener: a.listener || undefined, density: a.density || undefined, densityFixed: !!a.density, dist: a.dist || '100V',
+    walls: a.walls, ceilMat: a.ceilMat || undefined, floor: a.floor, people: S.N };
 }
 function applyEq(anim, changedId) {
   for (const id of EQUIPMENT) {
@@ -242,12 +299,55 @@ function syncUI() { $('shb').hidden = !eqOn('share'); $('shb').querySelectorAll(
   const cap = capacity(S.layout, S.L, S.W, S.gap); $('cap').textContent = T.capHint(cap);
   setHTML($('eq'), EQUIPMENT.map((id) => { const avail = !!eqObj.groups[id]?.children.length; if (!avail || id === 'acoustic') return ''; return `<label class="tog${rec.on.has(id) ? ' rec' : ''}"><input type="checkbox" data-eq="${id}" ${eqOn(id) ? 'checked' : ''}><span>${T.E[id]}</span>${rec.on.has(id) ? `<em>${T.recommended}</em>` : ''}</label>`; }).join(''));
   // kopsavilkums
-  $('badge').innerHTML = `<b>${r1(S.L * S.W)} m²</b> · ${lay.placed} ${EN ? 'seats' : 'vietas'} · ${T.L[S.layout]}`;
-  $('tier').textContent = T.tier[rec.tier];
-  const facts = [[T.room, `${r1(S.L)} × ${r1(S.W)} × ${r1(S.H)} m`], [T.area, `${r1(S.L * S.W)} m²`], [T.capacity, `${lay.placed} (${T.max} ${cap})`], [T.layout, T.L[S.layout]], [T.style, STYLES[S.style].name[LANG]], [T.useT, T.use[S.use] || T.use.vc], ...(S.use === 'pres' ? [] : [[T.platform, T.P[S.platform]]]), [T.ceilT, T.ceil[S.ceiling] || T.ceil.suspended], [T.farthest, `${r1(rec.far)} m`]];
+  $('badge').innerHTML = `<b>${r1(S.L * S.W)} m²</b> · ${audioOnly() ? `${S.N} ${EN ? 'people' : 'cilvēki'}` : `${lay.placed} ${EN ? 'seats' : 'vietas'}`} · ${T.L[S.layout]}`;
+  $('tier').textContent = audioOnly() ? A.rtype[S.rtype] : T.tier[rec.tier];
+  const facts = audioOnly() ? [[A.rtypeT, A.rtype[S.rtype]], [T.room, `${r1(S.L)} × ${r1(S.W)} × ${r1(S.H)} m`], [T.area, `${r1(S.L * S.W)} m²`], [EN ? 'Volume' : 'Tilpums', `${Math.round(S.L * S.W * S.H)} m³`], [A.peopleT, String(S.N)], [T.layout, T.L[S.layout]], ...(S.rtype === 'outdoor' ? [] : [[T.ceilT, T.ceil[S.ceiling] || T.ceil.suspended]])] : [[T.room, `${r1(S.L)} × ${r1(S.W)} × ${r1(S.H)} m`], [T.area, `${r1(S.L * S.W)} m²`], [T.capacity, `${lay.placed} (${T.max} ${cap})`], [T.layout, T.L[S.layout]], [T.style, STYLES[S.style].name[LANG]], [T.useT, T.use[S.use] || T.use.vc], ...(S.use === 'pres' ? [] : [[T.platform, T.P[S.platform]]]), [T.ceilT, T.ceil[S.ceiling] || T.ceil.suspended], [T.farthest, `${r1(rec.far)} m`]];
   $('facts').innerHTML = facts.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('');
   const w = $('warn'); if (lay.placed < S.N) { w.hidden = false; w.textContent = T.fitWarn(S.N, lay.placed); } else w.hidden = true;
-  $('sel').innerHTML = selected().map((i) => `<li><span class="n">${i.count > 1 ? i.count + ' × ' : ''}${esc(i.name)}</span><span class="b">${i.prods.length ? i.prods.map((p) => `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a>`).join(', ') : esc(i.brand || '')}</span></li>`).join('');
+  $('sel').innerHTML = selected().map((i) => `<li><span class="n">${i.count > 1 ? i.count + ' × ' : ''}${esc(i.name)}</span><span class="b">${i.prods.length ? i.prods.map((p) => `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a>`).join(', ') : i.page ? `<a href="${esc(i.page)}" target="_blank" rel="noopener">${esc(i.brand || '')}</a>` : esc(i.brand || '')}</span></li>`).join('');
+  syncAudioUI();
+}
+const fx = (v) => (Math.round(v * 10) / 10).toLocaleString(EN ? 'en' : 'lv');
+const pressed = (sel, v) => host.querySelectorAll(sel + ' button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === String(v)));
+function auRows(R) { // [nosaukums, vērtība, avots: v = datu lapa, c = aprēķins, a = pieņēmums]
+  const sp = R.speaker.spec, amp = R.amp;
+  const spec = [[A.spec.sens, `${sp.sens} dB`, 'v'], [A.spec.maxSpl, `${sp.maxSpl} dB`, 'v'], [A.spec.ca, `${sp.ca}°`, 'v'], [A.spec.lf, `${sp.lf} Hz`, 'v'], [A.spec.p, `${sp.pBose} W`, 'v'], [A.spec.ip, sp.ip || A.unknown, sp.ip ? 'v' : '']];
+  const calc = [[A.rows.noise, `${R.noise} dB`, 'a'], [A.rows.target, `${Math.round(R.target)} dB`, 'c'], [A.rows.req, `${Math.round(R.required)} dB`, 'c'], [A.rows.min, `${Math.round(R.levels.min)} dB`, 'c'], [A.rows.spread, `${fx(R.levels.spread)} dB`, 'c'],
+    [A.rows.lsd, `${fx(R.spacing)} m`, 'c'], [A.rows.mountH, `${fx(R.mountH)} m`, 'c'],
+    ...(R.tapW ? [[A.rows.tap, `${fx(R.tapW)} W (${R.dist})`, 'c'], [A.rows.load, `${fx(R.tapW * R.count)} W`, 'c']] : [[A.rows.perSpk, `${fx(R.perSpkW)} W`, 'c']]),
+    ...(amp && amp.loading != null ? [[A.rows.ampLoad, `${Math.round(amp.loading * 100)} %`, 'c']] : []), ...(R.rt ? [[A.rows.rt, `${fx(R.rt.t)} s`, 'c']] : [])];
+  return { spec, calc };
+}
+const tag = (k) => `<em class="src ${k}">${k === 'v' ? A.verified : k === 'a' ? A.assumption : A.estimate}</em>`;
+function syncAudioUI() {
+  const ao = audioOnly(), act = !!AU && !AU.error, ty = ROOM_TYPES[S.rtype] || ROOM_TYPES.conference, a = S.au;
+  pressed('#pv-rtype', S.rtype);
+  host.querySelectorAll('#pv-layouts button').forEach((b) => { b.hidden = ao ? !AUDIO_LAYOUTS.includes(b.dataset.v) : !LAYOUTS.includes(b.dataset.v); });
+  for (const n of [2, 3]) host.querySelector(`.pvrd-left section[data-step="${n}"]`).hidden = ao;
+  $('usebox').hidden = ao; $('use').hidden = ao; $('seatsT').textContent = ao ? A.peopleT : T.seats;
+  let k = 0; host.querySelectorAll('.pvrd-left section[data-step]').forEach((el) => { if (!el.hidden) el.querySelector('.sh b').textContent = ++k; });
+  $('auoff').hidden = act || ao; $('auon').hidden = !act && !ao;
+  const use = a.use || (AU && AU.use) || ty.use, dens = a.density || (AU && AU.density) || ty.density;
+  pressed('#pv-auuse', use); $('auusehint').textContent = A.useD[use] || '';
+  pressed('#pv-aumount', a.mount || 'auto'); pressed('#pv-audens', dens); $('audenshint').textContent = A.densD[dens] || '';
+  pressed('#pv-aulis', a.listener || ty.listener); pressed('#pv-audist', a.dist || '100V');
+  if (document.activeElement !== $('aunoise')) $('aunoise').value = a.noise ?? ty.noise; $('aunoisehint').textContent = A.noiseD(ty.noise);
+  $('aumat').hidden = S.rtype === 'outdoor';
+  $('aum-walls').value = a.walls || 'gypsum'; $('aum-ceil').value = a.ceilMat || (S.ceiling === 'open' ? 'concrete' : 'acousticTile'); $('aum-floor').value = a.floor || 'carpet';
+  const eff = a.mount && a.mount !== 'auto' ? a.mount : AU && !AU.error ? AU.mount : 'ceiling';
+  const list = candidates({ mount: eff, outdoor: S.rtype === 'outdoor', H: S.H, use });
+  setHTML($('aumodel'), `<option value="">${A.modelAuto}${act && !a.model ? ` (${esc(AU.speaker.model)})` : ''}</option>` + list.map((s) => `<option value="${s.id}">${esc(s.brand)} ${esc(s.model)}${s.spec.ip ? ' · ' + s.spec.ip : ''}</option>`).join(''));
+  $('aumodel').value = a.model && list.some((s) => s.id === a.model) ? a.model : '';
+  $('aucov').checked = !!a.cov;
+  $('sva').textContent = act ? `${AU.count} × ${AU.speaker.model.replace(/^(DesignMax|FreeSpace|EdgeMax)\s+/, '')}` : '–';
+  $('legend').hidden = !(act && a.cov && (ao || eqOn('ceilingSpk')));
+  const box = $('audio'); box.hidden = !act; if (!act) { box.innerHTML = ''; return; }
+  const R = AU, sp = R.speaker, amp = R.amp, ext = (u, t = A.source) => `<a href="${esc(u)}" target="_blank" rel="noopener">${t}</a>`, rows = auRows(R);
+  const dl = (arr) => `<dl class="facts">${arr.map(([n, v, k]) => `<dt>${n}</dt><dd>${esc(v)} ${k ? tag(k) : ''}</dd>`).join('')}</dl>`;
+  setHTML(box, `<h4>${A.checkT}</h4><div class="st ${R.status}"><i></i>${A.status[R.status]}</div>
+    <p class="sys"><b>${R.count} × ${esc(sp.brand)} ${esc(sp.model)}</b> ${ext(sp.tds)}${amp ? `<br>${amp.units} × ${esc(amp.amp.model)} ${ext(amp.amp.tds)}` : ''}</p>
+    <ul class="checks">${R.checks.map((c) => `<li class="${c.level}"><i></i><span>${esc(A.C[c.code] ? A.C[c.code](c) : c.code)}${c.ref ? ' ' + ext(c.ref) : ''}</span></li>`).join('')}</ul>
+    <details class="tech"><summary>${A.techT}</summary><h5>${A.specT}</h5>${dl(rows.spec)}<h5>${A.calcT}</h5>${dl(rows.calc)}</details>`);
 }
 const KITW = { rally: /logitech/i, owl: /owl/i };
 function selected() {
@@ -262,22 +362,29 @@ function selected() {
     if (id === 'projector') { name = `${T.E.projector} (${T.ps[screenType(S)].toLowerCase()}), ${T.projSize(r1(rec.disp.widthM), rec.disp.heightM, rec.disp.diag)}`; count = 1; }
     if (id === 'ptz' || id === 'ptzRear') count = 1;
     if (id === 'owl') count = eqObj.groups.owl.children.length;
+    if (id === 'ceilingSpk' && AU && !AU.error) { const sp = AU.speaker, tok = sp.id.toLowerCase();
+      out.push({ id, name: `${A.spk}: ${sp.model}`, count: AU.count, brand: `${sp.brand} ${sp.model}`, page: sp.page, prods: [...productsFor('ceilingSpk'), ...productsFor('wallSpk')].filter((p) => p.title.toLowerCase().replace(/\s+/g, '').includes(tok.replace(/-/g, ''))).slice(0, 2) });
+      if (AU.amp) out.push({ id: 'amp', name: `${A.amp}: ${AU.amp.amp.model}`, count: AU.amp.units, brand: 'Bose Professional', page: AU.amp.amp.page, prods: [] });
+      continue; }
     const brand = brands(id, S, rec), inch = rec.disp.inch || 0; out.push({ id, name, count, brand, prods: productsFor(id, brand, id === 'display' || id === 'interactive' ? inch : 0).filter((p) => !KITW[S.kit] || S.use === 'pres' || !['videobar', 'ptz', 'tableMic', 'wallSpk', 'owl'].includes(id) || KITW[S.kit].test(p.title)).slice(0, 2) }); }
   return out;
 }
 function summaryText() {
-  return [T.sumHead, '', `${T.room}: ${r1(S.L)} × ${r1(S.W)} × ${r1(S.H)} m (${r1(S.L * S.W)} m²)`, `${T.capacity}: ${lay.placed}${lay.placed < S.N ? ` (${EN ? 'requested' : 'vēlas'} ${S.N})` : ''}`, `${T.layout}: ${T.L[S.layout]}`, `${T.style}: ${STYLES[S.style].name[LANG]}`, `${T.useT}: ${T.use[S.use] || T.use.vc}`, ...(S.use === 'pres' ? [] : [`${T.platform}: ${T.P[S.platform]}`]), ...(S.layout === 'classroom' || S.layout === 'theatre' ? [`${T.lecT}: ${S.lectern ? T.lec.y : T.lec.n}`] : []), `${T.ceilT}: ${T.ceil[S.ceiling] || T.ceil.suspended}`, `${T.gap}: ${r1(S.gap > 0 ? S.gap : defaultGap(S.layout, S.L))} m`, `${T.farthest}: ${r1(rec.far)} m`, '', `${T.selected}:`, ...selected().map((i) => `- ${i.count > 1 ? i.count + ' × ' : ''}${i.name} (${i.prods.length ? i.prods.map((p) => p.title).join(' / ') : i.brand})`), '', `${T.link}: ${link()}`].join('\n');
+  const au = AU && !AU.error ? (() => { const rows = auRows(AU); return ['', `${A.stepT}:`, `- ${A.status[AU.status]}`, `- ${AU.count} × ${AU.speaker.brand} ${AU.speaker.model}${AU.amp ? `, ${AU.amp.units} × ${AU.amp.amp.model}` : ''}`, `- ${A.useT} ${A.use[AU.use] || AU.use}`, ...rows.calc.map(([n, v]) => `- ${n}: ${v}`), ...AU.checks.filter((c) => c.level !== 'green').map((c) => `! ${A.C[c.code] ? A.C[c.code](c) : c.code}`)]; })() : [];
+  if (audioOnly()) return [T.sumHead, '', `${A.rtypeT}: ${A.rtype[S.rtype]}`, `${T.room}: ${r1(S.L)} × ${r1(S.W)} × ${r1(S.H)} m (${r1(S.L * S.W)} m²)`, `${A.peopleT}: ${S.N}`, `${T.layout}: ${T.L[S.layout]}`, ...(S.rtype === 'outdoor' ? [] : [`${T.ceilT}: ${T.ceil[S.ceiling] || T.ceil.suspended}`]), '', `${T.selected}:`, ...selected().map((i) => `- ${i.count > 1 ? i.count + ' × ' : ''}${i.name} (${i.prods.length ? i.prods.map((p) => p.title).join(' / ') : i.brand})`), ...au, '', `${T.link}: ${link()}`].join('\n');
+  return [T.sumHead, '', `${A.rtypeT}: ${A.rtype[S.rtype]}`, `${T.room}: ${r1(S.L)} × ${r1(S.W)} × ${r1(S.H)} m (${r1(S.L * S.W)} m²)`, `${T.capacity}: ${lay.placed}${lay.placed < S.N ? ` (${EN ? 'requested' : 'vēlas'} ${S.N})` : ''}`, `${T.layout}: ${T.L[S.layout]}`, `${T.style}: ${STYLES[S.style].name[LANG]}`, `${T.useT}: ${T.use[S.use] || T.use.vc}`, ...(S.use === 'pres' ? [] : [`${T.platform}: ${T.P[S.platform]}`]), ...(S.layout === 'classroom' || S.layout === 'theatre' ? [`${T.lecT}: ${S.lectern ? T.lec.y : T.lec.n}`] : []), `${T.ceilT}: ${T.ceil[S.ceiling] || T.ceil.suspended}`, `${T.gap}: ${r1(S.gap > 0 ? S.gap : defaultGap(S.layout, S.L))} m`, `${T.farthest}: ${r1(rec.far)} m`, '', `${T.selected}:`, ...selected().map((i) => `- ${i.count > 1 ? i.count + ' × ' : ''}${i.name} (${i.prods.length ? i.prods.map((p) => p.title).join(' / ') : i.brand})`), ...au, '', `${T.link}: ${link()}`].join('\n');
 }
 function update(opts = {}) {
-  S.L = clamp(+S.L || 8, 3, 20); S.W = clamp(+S.W || 5, 2.5, 14); S.H = clamp(+S.H || 3, 2.4, 5); S.N = Math.round(clamp(+S.N || 8, 2, 60));
-  if (!STYLES[S.style]) S.style = 'corporate'; if (!LAYOUTS.includes(S.layout)) S.layout = 'rect'; if (!T.P[S.platform]) S.platform = 'teams'; if (!T.ceil[S.ceiling]) S.ceiling = 'suspended';
+  S.L = clamp(+S.L || 8, ...LIM.L); S.W = clamp(+S.W || 5, ...LIM.W); S.H = clamp(+S.H || 3, ...LIM.H); S.N = Math.round(clamp(+S.N || 8, 2, 200));
+  if (!RT_DEF[S.rtype]) S.rtype = 'conference'; if (!S.au || typeof S.au !== 'object') S.au = {};
+  if (!STYLES[S.style]) S.style = 'corporate'; if (!(audioOnly() ? AUDIO_LAYOUTS : LAYOUTS).includes(S.layout)) S.layout = audioOnly() ? RT_DEF[S.rtype].layout : 'rect'; if (!T.P[S.platform]) S.platform = 'teams'; if (!T.ceil[S.ceiling]) S.ceiling = 'suspended';
   build(opts); syncUI(); fillGF();
 }
 
 /* ---------- notikumi ---------- */
 let tmr = 0, wallMode = 'auto';
 for (const k of ['L', 'W', 'H']) {
-  const lim = { L: [3, 20], W: [2.5, 14], H: [2.4, 5] }[k];
+  const lim = LIM[k];
   $(k).addEventListener('input', (e) => { const v = parseFloat(String(e.target.value).replace(',', '.')); if (!(v >= lim[0] && v <= lim[1])) return; S[k] = v; clearTimeout(tmr); tmr = setTimeout(() => update(), 350); });
   $(k).addEventListener('change', (e) => { const v = parseFloat(String(e.target.value).replace(',', '.')); S[k] = clamp(isNaN(v) ? S[k] : v, lim[0], lim[1]); e.target.value = r1(S[k]); update(); setView(view === 'outside' || view === 'top' || view === 'overview' ? view : 'overview', 700); });
 }
@@ -302,7 +409,7 @@ host.querySelector('#pv-walls').addEventListener('click', (e) => { const b = e.t
 function syncWallUI() { host.querySelectorAll('#pv-wallmode button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.m === wallMode)); host.querySelectorAll('#pv-walls button').forEach((b) => b.setAttribute('aria-pressed', V.wallOverride[b.dataset.w] !== false)); }
 function fitRoomFor() { // ja izvēlētais krēslu skaits neietilpst, palielina telpu (līdz robežām)
   for (let i = 0; i < 40; i++) { const r = fitLayout(S.layout, S.N, S.L, S.W, S.gap); if (r.placed >= S.N) break; const need = (r.placed ? r : fitLayout(S.layout, 2, S.L, S.W));
-    const lr = fitLayout(S.layout, S.N, 99, 99, S.gap).need; S.L = clamp(Math.max(S.L, Math.ceil(lr.x * 10) / 10), 3, 20); S.W = clamp(Math.max(S.W, Math.ceil(lr.z * 10) / 10), 2.5, 14); void need; break; }
+    const lr = fitLayout(S.layout, S.N, 99, 99, S.gap).need; S.L = clamp(Math.max(S.L, Math.ceil(lr.x * 10) / 10), ...LIM.L); S.W = clamp(Math.max(S.W, Math.ceil(lr.z * 10) / 10), ...LIM.W); void need; break; }
 }
 function fade(fn) { stage.classList.add('fading'); setTimeout(() => { fn(); requestAnimationFrame(() => stage.classList.remove('fading')); }, 180); }
 
@@ -340,11 +447,32 @@ $('shot').addEventListener('click', () => { const a = document.createElement('a'
 
 /* ---------- soļi ---------- */
 let step = 1;
-function setStep(n) { step = clamp(n, 1, 4);
+function setStep(n) { const vis = [...host.querySelectorAll('.pvrd-left section[data-step]')].filter((el) => !el.hidden).map((el) => +el.dataset.step);
+  if (!vis.includes(n)) n = n > step ? vis.find((v) => v > step) ?? vis[vis.length - 1] : [...vis].reverse().find((v) => v < step) ?? vis[0]; step = clamp(n, 1, 5);
   host.querySelectorAll('.pvrd-left section[data-step]').forEach((el) => { const k = +el.dataset.step; el.classList.toggle('on', k === step); el.classList.toggle('done', k < step); });
   const el = host.querySelector(`.pvrd-left section[data-step="${step}"]`); if (el && el.offsetParent) { const sc = host.querySelector('.pvrd-left'); sc.scrollTo({ top: el.offsetTop - 8, behavior: 'smooth' }); } }
 host.querySelectorAll('.pvrd-left .sh').forEach((b) => b.addEventListener('click', () => setStep(+b.dataset.s)));
 host.querySelectorAll('.pvrd-left .nextb').forEach((b) => b.addEventListener('click', () => setStep(step + 1)));
+// telpas veids un skaņas sistēma
+host.querySelector('#pv-rtype').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b || b.dataset.v === S.rtype) return; setRoomType(b.dataset.v); fade(() => { update({ animateChairs: true }); setView('overview', 900); }); });
+const auSet = (k, v) => { S.au[k] = v; if (k === 'mount') S.au.model = null; update(); };
+for (const [id, k] of [['auuse', 'use'], ['aumount', 'mount'], ['audens', 'density'], ['aulis', 'listener'], ['audist', 'dist']]) host.querySelector('#pv-' + id).addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) auSet(k, b.dataset.v); });
+$('aunoise').addEventListener('change', (e) => { const v = parseFloat(e.target.value); S.au.noise = v >= 25 && v <= 90 ? v : null; update(); });
+for (const [k, f] of [['walls', 'walls'], ['ceil', 'ceilMat'], ['floor', 'floor']]) $('aum-' + k).addEventListener('change', (e) => auSet(f, e.target.value));
+$('aumodel').addEventListener('change', (e) => { S.au.model = e.target.value || null; update(); });
+$('aucov').addEventListener('change', (e) => { S.au.cov = e.target.checked; if (AU3) { AU3.cov.visible = S.au.cov; AU3.cables.visible = S.au.cov; } syncAudioUI(); V.kick(); if (S.au.cov && view !== 'top') setView('top'); });
+$('auadd').addEventListener('click', () => { S.spk = 'ceiling'; S.eq = {}; update(); });
+$('report').addEventListener('click', () => { if (AU && !AU.error) openReport({ AU, S, T, A, EN, rows: auRows(AU), selected: selected(), images: reportImages(), summary: summaryText() }); });
+function reportImages() { // divi skati atskaitei: pārskats un skats no augšas ar pārklājumu
+  const cam = V.camera, p0 = cam.position.clone(), t0 = V.controls.target.clone(), cov = AU3 ? AU3.cov.visible : false, out = {};
+  V.cancelTween(); const span = Math.max(S.L, S.W * 1.2), set = (p, t) => { cam.position.copy(p); V.controls.target.copy(t); cam.lookAt(t); V.controls.update(); V.updateWalls(); };
+  const k = clamp(1.3 / cam.aspect, 1, 2.3) * 0.92;
+  set(new THREE.Vector3(S.L * 0.48 + span * 0.62 * k, S.H + span * 0.6 * k, span * 0.78 * k), new THREE.Vector3(S.L * 0.48, 0.5, 0)); out.view = V.snapshot();
+  if (AU3) { AU3.cov.visible = true; AU3.cables.visible = true; }
+  set(new THREE.Vector3(S.L / 2 + 0.01, span * 1.35 + S.H, 0.02), new THREE.Vector3(S.L / 2, 0, 0)); out.top = V.snapshot();
+  if (AU3) { AU3.cov.visible = cov; AU3.cables.visible = cov; }
+  set(p0, t0); V.kick(); return out;
+}
 host.querySelector('#pv-lec').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.lectern = b.dataset.v === '1'; update(); });
 host.querySelector('#pv-cam').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.cam = b.dataset.v; S.eq = {}; update(); });
 host.querySelector('#pv-mic').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.mic = b.dataset.v; S.eq = {}; update(); });

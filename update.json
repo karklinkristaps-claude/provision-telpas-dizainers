@@ -1,5 +1,5 @@
 {
- "version": "2.7.2",
+ "version": "3.0.0",
  "package": "https://github.com/karklinkristaps-claude/provision-telpas-dizainers/raw/main/dist/provision-telpas-dizainers.zip",
- "changelog": "Atverot lapu vienmēr ielādējas noklusējuma telpa; izvēles vairs neglabājas adresē (tikai saitē no 'Kopēt saiti')."
+ "changelog": "Skaņas sistēmas projektēšana: telpu veidi (arī restorāns, veikals, baznīca, sporta zāle, āra zona), Bose aprēķini, pārklājuma karte, sistēmas pārbaude un PDF atskaite"
 }

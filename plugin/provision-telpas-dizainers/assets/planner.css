@@ -133,3 +133,27 @@
 .pvrd-left .cards.ceil span{font-weight:600}
 .pvrd-left .cards.ceil small{font-size:11px;line-height:1.35;color:var(--mut)}
 .pvrd .ov[hidden]{display:none!important}
+/* 3.0 skaņas sistēma */
+.pvrd-left section[hidden],.pvrd #pv-layouts button[hidden],.pvrd [hidden]{display:none!important}
+.pvrd .chips.rtype button{flex:1 1 calc(50% - 6px);text-align:left;font-size:12.5px}
+.pvrd label.sel{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 8px;font-size:13px;color:var(--mut)}
+.pvrd label.sel select{flex:0 1 62%;min-width:0;background:var(--panel2);color:var(--tx);border:1px solid var(--line);border-radius:9px;padding:7px 8px;font:inherit;font-size:13px}
+.pvrd #pv-aumodel{flex-basis:100%}.pvrd details.adv label.sel{flex-wrap:wrap}
+.pvrd details.adv,.pvrd details.tech{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:4px 0 12px;background:#ffffff05}
+.pvrd details summary{cursor:pointer;font-size:13px;color:var(--mut)}.pvrd details[open] summary{margin-bottom:8px}
+.pvrd #pv-report{width:100%;margin:2px 0 10px}
+.pvrd .audio{margin:6px 0 14px}.pvrd .audio h4{margin-top:0}
+.pvrd .audio .st{display:flex;align-items:center;gap:8px;font-weight:600;padding:8px 12px;border-radius:10px;margin:0 0 8px;font-size:13.5px}
+.pvrd .audio .st i,.pvrd .audio .checks i{width:10px;height:10px;border-radius:50%;flex:0 0 10px}
+.pvrd .audio .st.green{background:#2e9d5b22;color:#8fdcaa}.pvrd .audio .st.green i,.pvrd .audio .checks .green i{background:#3fbf73}
+.pvrd .audio .st.yellow{background:#e2b93b22;color:#f0d27a}.pvrd .audio .st.yellow i,.pvrd .audio .checks .yellow i{background:#e2b93b}
+.pvrd .audio .st.red{background:#d4553f26;color:#f3a596}.pvrd .audio .st.red i,.pvrd .audio .checks .red i{background:#e0604a}
+.pvrd .audio .sys{font-size:12.5px;margin:0 0 6px;color:var(--mut)}.pvrd .audio .sys b{color:var(--tx);font-weight:600}
+.pvrd .audio a{color:var(--acc2);text-decoration:underline;text-underline-offset:2px}
+.pvrd .audio .checks{list-style:none;margin:0 0 8px;padding:0;font-size:12.5px}.pvrd .audio .checks li{display:flex;gap:8px;padding:5px 0;border-bottom:1px solid var(--line)}.pvrd .audio .checks li i{margin-top:5px}
+.pvrd .audio .facts dd{font-size:12.5px}.pvrd em.src{font-style:normal;font-size:10px;padding:1px 6px;border-radius:8px;margin-left:4px;white-space:nowrap;background:#ffffff14;color:var(--mut)}
+.pvrd em.src.v{background:#2e9d5b26;color:#8fdcaa}.pvrd em.src.a{background:#98842b2e;color:#e0cd7a}
+.pvrd .ov.legend{display:flex;flex-wrap:wrap;align-items:center;gap:5px 7px;max-width:330px;background:#1d1e21e6;padding:8px 11px;border-radius:10px;font-size:11.5px}
+.pvrd .ov.legend span{flex:1 1 100%;color:var(--mut)}.pvrd .ov.legend i{width:12px;height:12px;border-radius:3px}.pvrd .ov.legend em{font-style:normal;margin-right:4px}
+.pvrd .ov.br{right:14px;bottom:14px}
+@media (max-width:900px){.pvrd .ov.legend{bottom:auto;top:52px;right:10px;left:10px;max-width:none;font-size:10.5px;padding:6px 9px}}
